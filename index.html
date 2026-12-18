@@ -103,6 +103,17 @@
         </select>
       </div>
       <p id="notaImg">Modo online: la descripción se envía a un servicio externo (Pollinations) y necesita internet. Escribila en inglés para mejores resultados.</p>
+      <div class="fila" style="margin-bottom:12px">
+        <select id="estiloImg" aria-label="Estilo de la imagen">
+          <option value="">Estilo: libre</option>
+          <option value="pixel">Pixel art</option>
+          <option value="3d">Render 3D</option>
+          <option value="acuarela">Acuarela</option>
+          <option value="anime">Ilustración anime</option>
+          <option value="foto">Fotografía realista</option>
+          <option value="vector">Ilustración vectorial plana</option>
+        </select>
+      </div>
       <textarea id="promptImg" rows="3" placeholder="Ej: un zorro dormido sobre papel, acuarela" aria-label="Descripción de la imagen"></textarea>
       <div class="acciones">
         <button class="btn" id="btnImg" type="button">Crear imagen</button>
@@ -275,6 +286,18 @@
   };
   $("modoImg").addEventListener("change", () => { $("notaImg").textContent = NOTAS[$("modoImg").value]; });
 
+  const ESTILOS = {
+    pixel: ["pixel art, 16-bit retro game sprite, low resolution, crisp square pixels, limited color palette, flat shading, no anti-aliasing, no blur", "smooth, realistic, 3d render, photo, blurry, gradients"],
+    "3d": ["3D render, Pixar style, soft studio lighting, smooth clay materials, octane render, highly detailed", ""],
+    acuarela: ["watercolor painting, soft washes, paper texture, delicate brush strokes", ""],
+    anime: ["anime illustration, clean line art, vibrant colors, cel shading", ""],
+    foto: ["realistic photograph, natural lighting, 50mm lens, sharp focus, high detail", ""],
+    vector: ["flat vector illustration, simple shapes, bold colors, minimal, clean edges", ""],
+  };
+  function armarPrompt(p) {
+    const e = ESTILOS[$("estiloImg").value];
+    return e ? p + ", " + e[0] : p;
+  }
   const ORT_BASE = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/";
   const TF_URL = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2";
   let t2i = null, t2iListo = false;
@@ -324,7 +347,7 @@
     btn.disabled = true; $("accImg").hidden = true; estI.className = "estado"; estI.textContent = "";
     if ($("modoImg").value === "online") {
       barI.hidden = true;
-      const url = "https://image.pollinations.ai/prompt/" + encodeURIComponent(p) + "?width=768&height=768&nologo=true&seed=" + seed;
+      const url = "https://image.pollinations.ai/prompt/" + encodeURIComponent(armarPrompt(p)) + "?model=flux&width=768&height=768&nologo=true&seed=" + seed;
       visor.textContent = "Creando la imagen… puede tardar unos segundos.";
       const img = new Image(); img.alt = p;
       img.onload = () => { visor.textContent = ""; visor.appendChild(img); $("descImg").href = url; $("accImg").hidden = false; btn.disabled = false; };
@@ -337,7 +360,7 @@
       visor.textContent = "Creando la imagen en tu dispositivo… puede tardar.";
       estI.textContent = "Generando…"; progI.style.width = "0"; barI.hidden = false;
       const r = await t2i.generateImage({
-        model: "sd-turbo", prompt: p, seed, width: 512, height: 512,
+        model: "sd-turbo", prompt: armarPrompt(p), seed, width: 512, height: 512,
         onProgress: (e) => { if (typeof e.pct === "number") progI.style.width = Math.round(e.pct) + "%"; estI.textContent = "Generando · " + e.phase; },
       });
       if (!r.ok) throw new Error(r.message || r.reason);
