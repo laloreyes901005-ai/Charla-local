@@ -254,7 +254,7 @@
     try {
       const flujo = await wllama.createChatCompletion(
         [historial[0], ...historial.slice(1).slice(-6)],
-        { stream: true, nPredict: 300, sampling: { temp: 0.7 }, useCache: true, abortSignal: abortar.signal }
+        { stream: true, nPredict: 256, sampling: { temp: 0.6, top_k: 40, top_p: 0.9, penalty_repeat: 1.2, penalty_last_n: 128 }, useCache: true, abortSignal: abortar.signal }
       );
       for await (const chunk of flujo) {
         const t = chunk.currentText;
