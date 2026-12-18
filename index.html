@@ -150,7 +150,7 @@
 
 <script type="module">
   // Motor: wllama (llama.cpp en WebAssembly). Versión fijada para que la API no cambie.
-  import { Wllama } from "https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/index.js";
+  import { Wllama } from "https://cdn.jsdelivr.net/npm/@wllama/wllama@2.3.7/esm/index.js";
 
   // Modelos GGUF cuantizados. Si alguna URL deja de existir, cambiala acá.
   const MODELOS = [
@@ -170,8 +170,12 @@
     $("carga").querySelector("p").textContent = "En iPhone la memoria del navegador es limitada: usá Qwen 0.5B, los modelos más grandes cierran la pestaña. Se descarga una sola vez y queda guardado.";
   }
 
-  const WASM = "https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/wasm/wllama.wasm";
-  const wllama = new Wllama({ default: WASM });
+  const BASE = "https://cdn.jsdelivr.net/npm/@wllama/wllama@2.3.7/esm/";
+  const WASM = BASE + "single-thread/wllama.wasm";
+  const wllama = new Wllama({
+    "single-thread/wllama.wasm": WASM,
+    "multi-thread/wllama.wasm": BASE + "multi-thread/wllama.wasm",
+  });
   const historial = [
     { role: "system", content: "Sos un asistente útil. Respondé en el idioma del usuario, de forma clara y breve." },
   ];
@@ -204,8 +208,8 @@
       if (cargado) { await wllama.exit(); cargado = false; }
       await wllama.loadModelFromUrl(m.url, {
         n_ctx: 1024,
-        n_gpu_layers: 0, // solo procesador: la GPU del iPhone cierra la pestaña por falta de memoria
         n_batch: 128,
+        n_threads: 1, // un solo hilo: más lento pero usa menos memoria y anda en todos los navegadores
         progressCallback: ({ loaded, total }) => {
           prog.style.width = (total ? (loaded / total) * 100 : 0) + "%";
           estado.textContent = `Descargando ${mb(loaded)} de ${mb(total)} MB`;
@@ -246,14 +250,14 @@
     abortar = new AbortController();
     entrada.disabled = btnEnviar.disabled = true; btnParar.hidden = false;
     try {
-      const flujo = await wllama.createChatCompletion({
-        messages: [historial[0], ...historial.slice(1).slice(-6)], stream: true, max_tokens: 300, temperature: 0.7,
-        abortSignal: abortar.signal,
-      });
+      const flujo = await wllama.createChatCompletion(
+        [historial[0], ...historial.slice(1).slice(-6)],
+        { stream: true, nPredict: 300, sampling: { temp: 0.7 }, useCache: true, abortSignal: abortar.signal }
+      );
       for await (const chunk of flujo) {
-        const t = chunk.choices?.[0]?.delta?.content;
+        const t = chunk.currentText;
         if (t) {
-          respuesta += t;
+          respuesta = t;
           burbuja.classList.remove("vacio");
           burbuja.textContent = respuesta;
           burbuja.scrollIntoView({ block: "end" });
