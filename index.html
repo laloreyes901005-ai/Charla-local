@@ -166,6 +166,9 @@
   const sel = $("modelo"), estado = $("estado"), barra = $("barra"), prog = $("progreso");
   const chat = $("chat"), entrada = $("entrada"), btnEnviar = $("btnEnviar"), btnParar = $("btnParar");
   MODELOS.forEach((m) => sel.add(new Option(m.nombre, m.id)));
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent)) {
+    $("carga").querySelector("p").textContent = "En iPhone la memoria del navegador es limitada: usá Qwen 0.5B, los modelos más grandes cierran la pestaña. Se descarga una sola vez y queda guardado.";
+  }
 
   const WASM = "https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/wasm/wllama.wasm";
   const wllama = new Wllama({ default: WASM });
@@ -200,7 +203,7 @@
       catch (e2) { throw new Error("no se pudo conectar con huggingface.co para bajar el modelo (" + (e2.message || "sin respuesta") + "). Revisá tu conexión, VPN o bloqueadores de contenido."); }
       if (cargado) { await wllama.exit(); cargado = false; }
       await wllama.loadModelFromUrl(m.url, {
-        n_ctx: 2048,
+        n_ctx: 1024,
         progressCallback: ({ loaded, total }) => {
           prog.style.width = (total ? (loaded / total) * 100 : 0) + "%";
           estado.textContent = `Descargando ${mb(loaded)} de ${mb(total)} MB`;
@@ -242,7 +245,7 @@
     entrada.disabled = btnEnviar.disabled = true; btnParar.hidden = false;
     try {
       const flujo = await wllama.createChatCompletion({
-        messages: historial, stream: true, max_tokens: 512, temperature: 0.7,
+        messages: [historial[0], ...historial.slice(1).slice(-6)], stream: true, max_tokens: 300, temperature: 0.7,
         abortSignal: abortar.signal,
       });
       for await (const chunk of flujo) {
