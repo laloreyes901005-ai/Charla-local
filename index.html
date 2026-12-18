@@ -96,11 +96,19 @@
     </div>
     <section class="panel" id="imagenes" hidden>
       <h2>Crear una imagen</h2>
-      <p>Modo online: la descripción se envía a un servicio externo (Pollinations) y necesita internet. Escribila en inglés para mejores resultados.</p>
+      <div class="fila" style="margin-bottom:12px">
+        <select id="modoImg" aria-label="Dónde se crea la imagen">
+          <option value="online">Online (rápido, necesita internet)</option>
+          <option value="offline">En este dispositivo (privado, ~2,3 GB, requiere WebGPU)</option>
+        </select>
+      </div>
+      <p id="notaImg">Modo online: la descripción se envía a un servicio externo (Pollinations) y necesita internet. Escribila en inglés para mejores resultados.</p>
       <textarea id="promptImg" rows="3" placeholder="Ej: un zorro dormido sobre papel, acuarela" aria-label="Descripción de la imagen"></textarea>
       <div class="acciones">
         <button class="btn" id="btnImg" type="button">Crear imagen</button>
       </div>
+      <div class="barra" id="barraImg" hidden><i id="progImg"></i></div>
+      <div class="estado" id="estadoImg" role="status"></div>
       <div class="visor" id="visor" aria-live="polite">Acá aparece la imagen.</div>
       <div class="acciones" id="accImg" hidden>
         <a class="btn sec" id="descImg" target="_blank" rel="noopener">Abrir imagen</a>
@@ -261,26 +269,88 @@
   $("tabChat").addEventListener("click", () => modo(false));
   $("tabImg").addEventListener("click", () => modo(true));
 
-  $("btnImg").addEventListener("click", () => {
+  const NOTAS = {
+    online: "Modo online: la descripción se envía a un servicio externo (Pollinations) y necesita internet. Escribila en inglés para mejores resultados.",
+    offline: "Modo en el dispositivo: la imagen se crea en tu navegador, sin enviar nada. La primera vez baja unos 2,3 GB; después queda guardado. Necesita Chrome o Edge reciente con WebGPU y una GPU decente. Escribila en inglés.",
+  };
+  $("modoImg").addEventListener("change", () => { $("notaImg").textContent = NOTAS[$("modoImg").value]; });
+
+  const ORT_BASE = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/";
+  const TF_URL = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2";
+  let t2i = null, t2iListo = false;
+  const barI = $("barraImg"), progI = $("progImg"), estI = $("estadoImg");
+
+  async function cargarOffline() {
+    if (t2iListo) return;
+    estI.className = "estado"; barI.hidden = false; progI.style.width = "0";
+    estI.textContent = "Preparando el motor…";
+    if (!window.ort) {
+      await new Promise((ok, ko) => {
+        const sc = document.createElement("script");
+        sc.src = ORT_BASE + "ort.webgpu.min.js"; sc.onload = ok;
+        sc.onerror = () => ko(new Error("no se pudo descargar el motor de imágenes (onnxruntime) desde cdn.jsdelivr.net"));
+        document.head.appendChild(sc);
+      });
+    }
+    const tf = await import(TF_URL);
+    globalThis.AutoTokenizer = tf.AutoTokenizer; globalThis.env = tf.env;
+    t2i = await import("./t2i/index.js");
+    const caps = await t2i.detectCapabilities();
+    if (!caps.webgpu) throw new Error("tu navegador no tiene WebGPU. Probá con Chrome o Edge reciente en una computadora, o usá el modo online.");
+    const r = await t2i.loadModel("sd-turbo", {
+      backendPreference: ["webgpu"], ort: window.ort, wasmPaths: ORT_BASE,
+      onProgress: (p) => {
+        if (typeof p.pct === "number") progI.style.width = Math.round(p.pct) + "%";
+        estI.textContent = (p.message || "Descargando el modelo") + (typeof p.pct === "number" ? " · " + Math.round(p.pct) + "%" : "");
+      },
+    });
+    if (!r.ok) throw new Error((r.message || r.reason));
+    t2iListo = true; progI.style.width = "100%";
+  }
+
+  function mostrar(url, alt) {
+    const visor = $("visor"), img = new Image();
+    img.alt = alt;
+    img.onload = () => { visor.textContent = ""; visor.appendChild(img); $("descImg").href = url; $("accImg").hidden = false; };
+    img.onerror = () => { visor.textContent = "No se pudo mostrar la imagen."; };
+    img.src = url;
+  }
+
+  $("btnImg").addEventListener("click", async () => {
     const p = $("promptImg").value.trim();
     if (!p) return;
     const visor = $("visor"), btn = $("btnImg");
     const seed = Math.floor(Math.random() * 1e9);
-    const url = "https://image.pollinations.ai/prompt/" + encodeURIComponent(p) +
-                "?width=768&height=768&nologo=true&seed=" + seed;
-    btn.disabled = true; $("accImg").hidden = true;
-    visor.textContent = "Creando la imagen… puede tardar unos segundos.";
-    const img = new Image();
-    img.alt = p;
-    img.onload = () => {
-      visor.textContent = ""; visor.appendChild(img);
-      $("descImg").href = url; $("accImg").hidden = false; btn.disabled = false;
-    };
-    img.onerror = () => {
-      visor.textContent = "No se pudo crear la imagen. Revisá tu conexión o probá de nuevo en un rato; el servicio gratuito a veces se satura.";
+    btn.disabled = true; $("accImg").hidden = true; estI.className = "estado"; estI.textContent = "";
+    if ($("modoImg").value === "online") {
+      barI.hidden = true;
+      const url = "https://image.pollinations.ai/prompt/" + encodeURIComponent(p) + "?width=768&height=768&nologo=true&seed=" + seed;
+      visor.textContent = "Creando la imagen… puede tardar unos segundos.";
+      const img = new Image(); img.alt = p;
+      img.onload = () => { visor.textContent = ""; visor.appendChild(img); $("descImg").href = url; $("accImg").hidden = false; btn.disabled = false; };
+      img.onerror = () => { visor.textContent = "No se pudo crear la imagen. Revisá tu conexión o probá de nuevo en un rato; el servicio gratuito a veces se satura."; btn.disabled = false; };
+      img.src = url;
+      return;
+    }
+    try {
+      await cargarOffline();
+      visor.textContent = "Creando la imagen en tu dispositivo… puede tardar.";
+      estI.textContent = "Generando…"; progI.style.width = "0"; barI.hidden = false;
+      const r = await t2i.generateImage({
+        model: "sd-turbo", prompt: p, seed, width: 512, height: 512,
+        onProgress: (e) => { if (typeof e.pct === "number") progI.style.width = Math.round(e.pct) + "%"; estI.textContent = "Generando · " + e.phase; },
+      });
+      if (!r.ok) throw new Error(r.message || r.reason);
+      mostrar(URL.createObjectURL(r.blob), p);
+      estI.textContent = "Listo en " + (r.timeMs / 1000).toFixed(1) + " s";
+    } catch (e) {
+      console.error(e);
+      estI.className = "estado err";
+      estI.textContent = "No se pudo crear la imagen: " + (e.message || e);
+      visor.textContent = "Acá aparece la imagen.";
+    } finally {
       btn.disabled = false;
-    };
-    img.src = url;
+    }
   });
 
   // Service worker: guarda la página y el motor para que abra sin internet.
