@@ -76,6 +76,12 @@
   .visor img { width: 100%; height: 100%; object-fit: contain; display: block; }
   .acciones { margin-top: 12px; display: flex; gap: 12px; flex-wrap: wrap; }
   a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+  .docs { margin-top: 12px; display: grid; gap: 8px; }
+  .doc { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 8px 12px; background: var(--rebaje); border-radius: 8px; font-size: 14px; }
+  .doc span { overflow-wrap: anywhere; }
+  .doc button { min-height: 44px; padding: 0 12px; border: 1px solid var(--linea); border-radius: 8px; background: transparent; cursor: pointer; }
+  .fuentes { align-self: flex-start; font-size: 12px; color: var(--tinta-3); margin-top: -8px; padding-left: 4px; }
+  input[type=file] { max-width: 100%; }
   [hidden] { display: none !important; }
   @media (prefers-reduced-motion: reduce) { .barra > i { transition: none; } }
   @media (max-width: 480px) { h1 { font-size: 28px; } .msg { max-width: 94%; } }
@@ -135,6 +141,15 @@
       <div class="barra" id="barra" hidden><i id="progreso"></i></div>
       <div class="estado" id="estado" role="status"></div>
     </section>
+    <section class="panel" id="panelDocs">
+      <h2>Documentos</h2>
+      <p>Subí PDFs y el chat busca en ellos para responder tus preguntas. Se procesan en tu dispositivo y no se envían a ningún lado.</p>
+      <div class="fila">
+        <input type="file" id="archivoPdf" accept="application/pdf,.pdf" multiple aria-label="Agregar PDF">
+      </div>
+      <div class="estado" id="estadoDocs" role="status"></div>
+      <div class="docs" id="listaDocs"></div>
+    </section>
     <div id="chat" aria-live="polite"></div>
   </div>
 </main>
@@ -193,6 +208,96 @@
     return d;
   }
 
+
+  // --- Documentos PDF: extraer texto, partir en fragmentos y buscar los más relevantes ---
+  const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/";
+  let docs = []; // { nombre, trozos: [{ p, t }] }
+  const bd = () => new Promise((ok, ko) => {
+    const r = indexedDB.open("charla-local", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("docs", { keyPath: "nombre" });
+    r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error);
+  });
+  const bdOp = async (modo, f) => {
+    try {
+      const db = await bd();
+      return await new Promise((ok, ko) => { const tx = db.transaction("docs", modo); const rq = f(tx.objectStore("docs")); tx.oncomplete = () => ok(rq && rq.result); tx.onerror = () => ko(tx.error); });
+    } catch { return null; } // sin almacenamiento (modo privado): los docs duran solo esta sesión
+  };
+  const STOP = new Set("de la el los las un una unos unas y o a en que es por con para del al se su sus lo como mas pero si no me mi te tu le les ya muy sobre entre este esta estos estas ese esa eso the and or of to in is are for with on at by an be it this that was were from as what which who how cual cuales quien donde cuando cuanto dice habla segun".split(" "));
+  const tokens = (t) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP.has(w));
+
+  function trocear(texto, p) {
+    const out = []; let cur = "";
+    for (const frase of texto.replace(/\s+/g, " ").split(/(?<=[.!?])\s+/)) {
+      if ((cur + " " + frase).length > 600 && cur) { out.push({ p, t: cur.trim() }); cur = ""; }
+      cur += " " + frase;
+      while (cur.length > 900) { out.push({ p, t: cur.slice(0, 600).trim() }); cur = cur.slice(600); }
+    }
+    if (cur.trim().length > 20) out.push({ p, t: cur.trim() });
+    return out;
+  }
+
+  async function leerPdf(archivo) {
+    const pdfjs = await import(PDFJS + "pdf.min.mjs");
+    pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.mjs";
+    const pdf = await pdfjs.getDocument({ data: await archivo.arrayBuffer() }).promise;
+    const trozos = [];
+    for (let n = 1; n <= pdf.numPages; n++) {
+      $("estadoDocs").textContent = `Leyendo ${archivo.name}: página ${n} de ${pdf.numPages}`;
+      const pag = await pdf.getPage(n);
+      const c = await pag.getTextContent();
+      trozos.push(...trocear(c.items.map((i) => i.str).join(" "), n));
+    }
+    return trozos;
+  }
+
+  function pintarDocs() {
+    const l = $("listaDocs"); l.textContent = "";
+    docs.forEach((d) => {
+      const fila = document.createElement("div"); fila.className = "doc";
+      const sp = document.createElement("span"); sp.textContent = `${d.nombre} · ${d.trozos.length} fragmentos`;
+      const b = document.createElement("button"); b.type = "button"; b.textContent = "Quitar";
+      b.addEventListener("click", async () => { docs = docs.filter((x) => x !== d); await bdOp("readwrite", (st) => st.delete(d.nombre)); pintarDocs(); });
+      fila.append(sp, b); l.appendChild(fila);
+    });
+  }
+
+  $("archivoPdf").addEventListener("change", async (e) => {
+    const est = $("estadoDocs"); est.className = "estado";
+    for (const f of e.target.files) {
+      try {
+        const trozos = await leerPdf(f);
+        if (!trozos.length) { est.className = "estado err"; est.textContent = `${f.name}: no tiene texto (puede ser un escaneo, sin texto seleccionable).`; continue; }
+        const d = { nombre: f.name, trozos };
+        docs = docs.filter((x) => x.nombre !== d.nombre).concat(d);
+        await bdOp("readwrite", (st) => st.put(d));
+        est.textContent = `Listo: ${f.name}`;
+      } catch (err) {
+        console.error(err); est.className = "estado err";
+        est.textContent = `No se pudo leer ${f.name}: ${err.message || err}`;
+      }
+    }
+    e.target.value = ""; pintarDocs();
+  });
+  bdOp("readonly", (st) => st.getAll()).then((r) => { if (Array.isArray(r)) { docs = r; pintarDocs(); } });
+
+  // Búsqueda por palabras clave (BM25 simple). Sin modelo extra: liviana y anda en el celular.
+  function buscar(pregunta, k = 3) {
+    const q = [...new Set(tokens(pregunta))]; if (!q.length) return [];
+    const todos = docs.flatMap((d) => d.trozos.map((z) => ({ ...z, nombre: d.nombre, w: tokens(z.t) })));
+    if (!todos.length) return [];
+    const N = todos.length, prom = todos.reduce((a, z) => a + z.w.length, 0) / N || 1;
+    const df = {}; q.forEach((w) => { df[w] = todos.filter((z) => z.w.includes(w)).length; });
+    todos.forEach((z) => {
+      z.s = 0;
+      q.forEach((w) => {
+        const f = z.w.filter((x) => x === w).length; if (!f) return;
+        z.s += Math.log(1 + (N - df[w] + 0.5) / (df[w] + 0.5)) * (f * 2.2) / (f + 1.2 * (0.25 + 0.75 * z.w.length / prom));
+      });
+    });
+    return todos.filter((z) => z.s > 0).sort((a, b) => b.s - a.s).slice(0, k);
+  }
+
   $("btnCargar").addEventListener("click", async () => {
     const m = MODELOS.find((x) => x.id === sel.value);
     $("btnCargar").disabled = sel.disabled = true;
@@ -209,7 +314,7 @@
       catch (e2) { throw new Error("no se pudo conectar con huggingface.co para bajar el modelo (" + (e2.message || "sin respuesta") + "). Revisá tu conexión, VPN o bloqueadores de contenido."); }
       if (cargado) { await wllama.exit(); cargado = false; }
       await wllama.loadModelFromUrl(m.url, {
-        n_ctx: 1024,
+        n_ctx: 2048,
         n_batch: 128,
         n_threads: 1, // un solo hilo: más lento pero usa menos memoria y anda en todos los navegadores
         progressCallback: ({ loaded, total }) => {
@@ -240,6 +345,17 @@
   });
   btnParar.addEventListener("click", () => abortar && abortar.abort());
 
+  function armarMensajes(frags) {
+    if (!docs.length) return [historial[0], ...historial.slice(1).slice(-6)];
+    const pregunta = historial[historial.length - 1].content;
+    const previos = historial.slice(1, -1).slice(-2);
+    const contexto = frags.length
+      ? frags.map((z, i) => `[Fragmento ${i + 1} · ${z.nombre}, p. ${z.p}]\n${z.t}`).join("\n\n")
+      : "(No se encontraron fragmentos relacionados en los documentos.)";
+    const user = `Documentos:\n${contexto}\n\nPregunta: ${pregunta}\n\nRespondé usando solo la información de los fragmentos. Si la respuesta no está, decí que no la encontraste en los documentos.`;
+    return [historial[0], ...previos, { role: "user", content: user }];
+  }
+
   $("form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const texto = entrada.value.trim();
@@ -247,13 +363,14 @@
     entrada.value = ""; entrada.style.height = "auto";
     msg("yo", texto);
     historial.push({ role: "user", content: texto });
+    const frags = docs.length ? buscar(texto) : [];
     const burbuja = msg("ia", "");
     let respuesta = "";
     abortar = new AbortController();
     entrada.disabled = btnEnviar.disabled = true; btnParar.hidden = false;
     try {
       const flujo = await wllama.createChatCompletion(
-        [historial[0], ...historial.slice(1).slice(-6)],
+        armarMensajes(frags),
         { stream: true, nPredict: 256, sampling: { temp: 0.6, penalty_repeat: 1.1 }, useCache: false, abortSignal: abortar.signal }
       );
       for await (const chunk of flujo) {
@@ -274,6 +391,11 @@
       burbuja.classList.remove("vacio");
       if (respuesta) historial.push({ role: "assistant", content: respuesta });
       else historial.pop();
+      if (respuesta && frags.length) {
+        const f = document.createElement("div"); f.className = "fuentes";
+        f.textContent = "Fuentes: " + [...new Set(frags.map((z) => `${z.nombre} p. ${z.p}`))].join(" · ");
+        chat.appendChild(f);
+      }
       abortar = null; btnParar.hidden = true;
       entrada.disabled = btnEnviar.disabled = false; entrada.focus();
     }
@@ -281,7 +403,7 @@
 
 
   // --- Imágenes (online) ---
-  const secChat = [$("carga"), $("chat")], secImg = $("imagenes"), pie = document.querySelector("footer");
+  const secChat = [$("carga"), $("panelDocs"), $("chat")], secImg = $("imagenes"), pie = document.querySelector("footer");
   function modo(img) {
     $("tabChat").setAttribute("aria-selected", String(!img));
     $("tabImg").setAttribute("aria-selected", String(img));
