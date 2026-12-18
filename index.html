@@ -58,7 +58,7 @@
   .msg { max-width: 88%; padding: 12px 16px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .msg.yo { align-self: flex-end; background: var(--accion-suave); border: 1px solid transparent; }
   .msg.ia { align-self: flex-start; background: var(--superficie); border: 1px solid var(--linea); }
-  .msg.ia.vacio::after { content: "…"; color: var(--tinta-3); }
+  .msg.ia.vacio::after { content: "Pensando… (la primera respuesta puede tardar)"; color: var(--tinta-3); font-size: 14px; }
 
   footer { border-top: 1px solid var(--linea); background: var(--fondo); padding: 12px 20px calc(12px + env(safe-area-inset-bottom)); }
   form { max-width: 760px; margin: 0 auto; display: flex; gap: 10px; align-items: flex-end; }
@@ -254,7 +254,7 @@
     try {
       const flujo = await wllama.createChatCompletion(
         [historial[0], ...historial.slice(1).slice(-6)],
-        { stream: true, nPredict: 256, sampling: { temp: 0.6, top_k: 40, top_p: 0.9, penalty_repeat: 1.2, penalty_last_n: 128 }, useCache: true, abortSignal: abortar.signal }
+        { stream: true, nPredict: 256, sampling: { temp: 0.6, penalty_repeat: 1.1 }, useCache: false, abortSignal: abortar.signal }
       );
       for await (const chunk of flujo) {
         const t = chunk.currentText;
