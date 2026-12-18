@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Charla local</title>
+<meta name="theme-color" content="#f3ede3">
+<style>
+  :root {
+    --fondo: #f3ede3; --superficie: #fbf8f2; --rebaje: #e9e1d3;
+    --tinta: #2a241c; --tinta-2: #5c5244; --tinta-3: #7d7262;
+    --linea: #d9cfbd; --accion: #b5451f; --accion-texto: #fff8f1; --accion-suave: #f1d9cc;
+    --error: #a12b2b;
+    --f-titulo: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --f-texto: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --f-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fondo: #1d1a15; --superficie: #26221b; --rebaje: #17140f;
+      --tinta: #efe8da; --tinta-2: #b9ae9a; --tinta-3: #968b77;
+      --linea: #3a342a; --accion: #e0703f; --accion-texto: #1d1a15; --accion-suave: #3b2a20;
+      --error: #ef8a8a;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--fondo); color: var(--tinta);
+    font: 16px/1.55 var(--f-texto); display: flex; flex-direction: column;
+  }
+  button, select, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accion); outline-offset: 2px; }
+
+  header { padding: 24px 20px 8px; max-width: 760px; width: 100%; margin: 0 auto; }
+  .sobre { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--accion); font-weight: 600; }
+  h1 { font: 600 34px/1.1 var(--f-titulo); letter-spacing: -.02em; margin: 4px 0 6px; }
+  .sub { margin: 0; color: var(--tinta-2); font-size: 15px; }
+
+  main { flex: 1; overflow-y: auto; padding: 8px 20px 16px; }
+  .col { max-width: 760px; margin: 0 auto; }
+
+  .panel { background: var(--superficie); border: 1px solid var(--linea); border-radius: 12px; padding: 20px; margin-top: 16px; }
+  .panel h2 { font: 600 20px/1.2 var(--f-titulo); margin: 0 0 6px; letter-spacing: -.01em; }
+  .panel p { margin: 0 0 14px; color: var(--tinta-2); font-size: 15px; }
+  .fila { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  select { min-height: 44px; padding: 0 12px; background: var(--rebaje); border: 1px solid var(--linea); border-radius: 8px; flex: 1; min-width: 220px; }
+  .btn { min-height: 44px; padding: 0 20px; border-radius: 8px; border: 1px solid transparent; font-weight: 600; cursor: pointer;
+         background: var(--accion); color: var(--accion-texto); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn.sec { background: transparent; color: var(--tinta); border-color: var(--linea); font-weight: 500; }
+  .barra { height: 8px; border-radius: 4px; background: var(--rebaje); overflow: hidden; margin-top: 14px; }
+  .barra > i { display: block; height: 100%; width: 0; background: var(--accion); transition: width .2s ease-out; }
+  .estado { margin-top: 10px; font-size: 13px; color: var(--tinta-3); font-variant-numeric: tabular-nums; }
+  .estado.err { color: var(--error); }
+
+  #chat { display: flex; flex-direction: column; gap: 14px; padding-top: 16px; }
+  .msg { max-width: 88%; padding: 12px 16px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.yo { align-self: flex-end; background: var(--accion-suave); border: 1px solid transparent; }
+  .msg.ia { align-self: flex-start; background: var(--superficie); border: 1px solid var(--linea); }
+  .msg.ia.vacio::after { content: "…"; color: var(--tinta-3); }
+
+  footer { border-top: 1px solid var(--linea); background: var(--fondo); padding: 12px 20px calc(12px + env(safe-area-inset-bottom)); }
+  form { max-width: 760px; margin: 0 auto; display: flex; gap: 10px; align-items: flex-end; }
+  textarea { flex: 1; resize: none; min-height: 48px; max-height: 160px; padding: 12px 14px; background: var(--superficie);
+             border: 1px solid var(--linea); border-radius: 10px; }
+  form .btn { min-height: 48px; }
+  .nota { max-width: 760px; margin: 6px auto 0; font-size: 12px; color: var(--tinta-3); }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) { .barra > i { transition: none; } }
+  @media (max-width: 480px) { h1 { font-size: 28px; } .msg { max-width: 94%; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="sobre">IA en tu dispositivo</div>
+  <h1>Charla local.</h1>
+  <p class="sub">El modelo corre en tu navegador. Sin cuenta, sin servidor, sin enviar tus mensajes a ningún lado.</p>
+</header>
+
+<main>
+  <div class="col">
+    <section class="panel" id="carga">
+      <h2>Elegí un modelo</h2>
+      <p>Se descarga una sola vez y queda guardado en el navegador. Después funciona sin conexión.</p>
+      <div class="fila">
+        <select id="modelo" aria-label="Modelo"></select>
+        <button class="btn" id="btnCargar" type="button">Descargar y cargar</button>
+      </div>
+      <div class="barra" id="barra" hidden><i id="progreso"></i></div>
+      <div class="estado" id="estado" role="status"></div>
+    </section>
+    <div id="chat" aria-live="polite"></div>
+  </div>
+</main>
+
+<footer>
+  <form id="form">
+    <textarea id="entrada" rows="1" placeholder="Escribí tu mensaje" aria-label="Mensaje" disabled></textarea>
+    <button class="btn" id="btnEnviar" type="submit" disabled>Enviar</button>
+    <button class="btn sec" id="btnParar" type="button" hidden>Parar</button>
+  </form>
+  <div class="nota">Los modelos chicos se equivocan: no los uses para datos médicos, legales o financieros.</div>
+</footer>
+
+<script type="module">
+  // Motor: wllama (llama.cpp en WebAssembly). Versión fijada para que la API no cambie.
+  import { Wllama } from "https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/index.js";
+
+  // Modelos GGUF cuantizados. Si alguna URL deja de existir, cambiala acá.
+  const MODELOS = [
+    { id: "qwen", nombre: "Qwen 2.5 0.5B — liviano (~490 MB)",
+      url: "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf" },
+    { id: "llama", nombre: "Llama 3.2 1B — equilibrado (~810 MB)",
+      url: "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf" },
+    { id: "lfm2", nombre: "LFM2 1.2B — más capaz (~730 MB)",
+      url: "https://huggingface.co/LiquidAI/LFM2-1.2B-GGUF/resolve/main/LFM2-1.2B-Q4_K_M.gguf" },
+  ];
+
+  const $ = (id) => document.getElementById(id);
+  const sel = $("modelo"), estado = $("estado"), barra = $("barra"), prog = $("progreso");
+  const chat = $("chat"), entrada = $("entrada"), btnEnviar = $("btnEnviar"), btnParar = $("btnParar");
+  MODELOS.forEach((m) => sel.add(new Option(m.nombre, m.id)));
+
+  const WASM = "https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/wasm/wllama.wasm";
+  const wllama = new Wllama({ default: WASM });
+  const historial = [
+    { role: "system", content: "Sos un asistente útil. Respondé en el idioma del usuario, de forma clara y breve." },
+  ];
+  let cargado = false, abortar = null;
+
+  const mb = (b) => (b / 1048576).toFixed(0);
+  function msg(clase, texto) {
+    const d = document.createElement("div");
+    d.className = "msg " + clase + (texto ? "" : " vacio");
+    d.textContent = texto;
+    chat.appendChild(d);
+    d.scrollIntoView({ block: "end" });
+    return d;
+  }
+
+  $("btnCargar").addEventListener("click", async () => {
+    const m = MODELOS.find((x) => x.id === sel.value);
+    $("btnCargar").disabled = sel.disabled = true;
+    barra.hidden = false; estado.className = "estado";
+    estado.textContent = "Preparando…";
+    try {
+      // Diagnóstico: separa "no llego al motor", "no llego al modelo" y "falló la carga".
+      if (location.protocol === "file:") {
+        throw new Error("abriste el archivo con doble clic (file://). Tiene que servirse desde una dirección web, por ejemplo GitHub Pages.");
+      }
+      try { const r = await fetch(WASM, { headers: { Range: "bytes=0-0" } }); if (!r.ok && r.status !== 206) throw new Error(); }
+      catch { throw new Error("no se pudo descargar el motor (wllama) desde cdn.jsdelivr.net. Revisá tu conexión o bloqueadores de contenido."); }
+      try { const r = await fetch(m.url, { headers: { Range: "bytes=0-0" } }); if (!r.ok && r.status !== 206) throw new Error("HTTP " + r.status); }
+      catch (e2) { throw new Error("no se pudo conectar con huggingface.co para bajar el modelo (" + (e2.message || "sin respuesta") + "). Revisá tu conexión, VPN o bloqueadores de contenido."); }
+      if (cargado) { await wllama.exit(); cargado = false; }
+      await wllama.loadModelFromUrl(m.url, {
+        n_ctx: 2048,
+        progressCallback: ({ loaded, total }) => {
+          prog.style.width = (total ? (loaded / total) * 100 : 0) + "%";
+          estado.textContent = `Descargando ${mb(loaded)} de ${mb(total)} MB`;
+        },
+      });
+      cargado = true;
+      prog.style.width = "100%";
+      estado.textContent = "Listo. Ya podés escribir; esto funciona sin conexión.";
+      entrada.disabled = btnEnviar.disabled = false;
+      entrada.focus();
+    } catch (e) {
+      console.error(e);
+      estado.className = "estado err";
+      estado.textContent = "No se pudo cargar el modelo: " + (e.message || e) + (e.type ? " [" + e.type + "]" : "");
+    } finally {
+      $("btnCargar").disabled = sel.disabled = false;
+    }
+  });
+
+  entrada.addEventListener("input", () => {
+    entrada.style.height = "auto";
+    entrada.style.height = Math.min(entrada.scrollHeight, 160) + "px";
+  });
+  entrada.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); }
+  });
+  btnParar.addEventListener("click", () => abortar && abortar.abort());
+
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const texto = entrada.value.trim();
+    if (!texto || !cargado) return;
+    entrada.value = ""; entrada.style.height = "auto";
+    msg("yo", texto);
+    historial.push({ role: "user", content: texto });
+    const burbuja = msg("ia", "");
+    let respuesta = "";
+    abortar = new AbortController();
+    entrada.disabled = btnEnviar.disabled = true; btnParar.hidden = false;
+    try {
+      const flujo = await wllama.createChatCompletion({
+        messages: historial, stream: true, max_tokens: 512, temperature: 0.7,
+        abortSignal: abortar.signal,
+      });
+      for await (const chunk of flujo) {
+        const t = chunk.choices?.[0]?.delta?.content;
+        if (t) {
+          respuesta += t;
+          burbuja.classList.remove("vacio");
+          burbuja.textContent = respuesta;
+          burbuja.scrollIntoView({ block: "end" });
+        }
+      }
+    } catch (err) {
+      if (err?.name !== "WllamaAbortError" && err?.name !== "AbortError") {
+        burbuja.classList.remove("vacio");
+        burbuja.textContent = (respuesta ? respuesta + "\n\n" : "") + "[Error: " + (err.message || err) + "]";
+      }
+    } finally {
+      burbuja.classList.remove("vacio");
+      if (respuesta) historial.push({ role: "assistant", content: respuesta });
+      else historial.pop();
+      abortar = null; btnParar.hidden = true;
+      entrada.disabled = btnEnviar.disabled = false; entrada.focus();
+    }
+  });
+
+  // Service worker: guarda la página y el motor para que abra sin internet.
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+</script>
+</body>
+</html>
