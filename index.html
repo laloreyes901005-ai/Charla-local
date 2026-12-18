@@ -204,6 +204,8 @@
       if (cargado) { await wllama.exit(); cargado = false; }
       await wllama.loadModelFromUrl(m.url, {
         n_ctx: 1024,
+        n_gpu_layers: 0, // solo procesador: la GPU del iPhone cierra la pestaña por falta de memoria
+        n_batch: 128,
         progressCallback: ({ loaded, total }) => {
           prog.style.width = (total ? (loaded / total) * 100 : 0) + "%";
           estado.textContent = `Descargando ${mb(loaded)} de ${mb(total)} MB`;
